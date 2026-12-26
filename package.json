@@ -1,0 +1,20 @@
+{
+  "name": "mirro",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @mirro/server --filter @mirro/web dev",
+    "build": "pnpm --filter @mirro/shared build && pnpm --filter @mirro/server build && pnpm --filter @mirro/web build",
+    "test": "pnpm --filter @mirro/server test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "sharp",
+      "unrs-resolver"
+    ]
+  }
+}
