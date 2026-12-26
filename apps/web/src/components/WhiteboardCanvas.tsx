@@ -1284,29 +1284,47 @@ export function WhiteboardCanvas({
         }`}
       />
 
-      {editingObj && (
-        <textarea
-          autoFocus
-          value={editingText}
-          onChange={(e) => setEditingText(e.target.value)}
-          onBlur={commitInlineEdit}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey)) {
-              e.preventDefault();
-              commitInlineEdit();
-            }
-          }}
-          style={{
-            position: "absolute",
-            left: editingObj.x * zoom + pan.x,
-            top: editingObj.y * zoom + pan.y,
-            width: Math.max(120, editingObj.w * zoom),
-            height: Math.max(48, editingObj.h * zoom),
-            fontSize: `${(editingObj.fontSize ?? 14) * zoom}px`,
-          }}
-          className="p-2 rounded border-2 border-indigo-500 bg-white/95 text-slate-900 shadow-lg resize-none focus:outline-none z-20"
-        />
-      )}
+      {editingObj && (() => {
+        const isCentered = editingObj.type === "rect" || editingObj.type === "ellipse";
+        const boxW = Math.max(120, editingObj.w * zoom);
+        const boxH = Math.max(48, editingObj.h * zoom);
+        const fs = (editingObj.fontSize ?? 14) * zoom;
+        return (
+          <div
+            style={{
+              position: "absolute",
+              left: editingObj.x * zoom + pan.x,
+              top: editingObj.y * zoom + pan.y,
+              width: boxW,
+              height: boxH,
+            }}
+            className={`z-20 flex ${isCentered ? "items-center justify-center px-4" : "items-start justify-start"}`}
+          >
+            <textarea
+              autoFocus
+              value={editingText}
+              onChange={(e) => setEditingText(e.target.value)}
+              onBlur={commitInlineEdit}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey)) {
+                  e.preventDefault();
+                  commitInlineEdit();
+                }
+              }}
+              rows={isCentered ? 2 : 4}
+              style={{
+                fontSize: `${fs}px`,
+                lineHeight: 1.25,
+              }}
+              className={`w-full resize-none focus:outline-none text-slate-900 ${
+                isCentered
+                  ? "bg-transparent text-center"
+                  : "h-full p-2 rounded border-2 border-indigo-500 bg-white/95 shadow-lg text-left"
+              }`}
+            />
+          </div>
+        );
+      })()}
     </div>
   );
 }
