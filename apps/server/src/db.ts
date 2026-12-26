@@ -66,10 +66,12 @@ export interface Database {
   createWorkspace(name: string, ownerId: string): Promise<WorkspaceRecord>;
   getWorkspace(workspaceId: string): Promise<WorkspaceRecord | null>;
   listWorkspacesForUser(userId: string): Promise<WorkspaceRecord[]>;
+  renameWorkspace(workspaceId: string, name: string): Promise<WorkspaceRecord | null>;
   deleteWorkspace(workspaceId: string): Promise<void>;
   // Boards & Permissions
   createBoard(workspaceId: string, title: string, ownerId: string): Promise<BoardRecord>;
   getBoard(boardId: string): Promise<BoardRecord | null>;
+  renameBoard(boardId: string, title: string): Promise<BoardRecord | null>;
   deleteBoard(boardId: string): Promise<void>;
   listBoardsForUser(userId: string): Promise<(BoardRecord & { role: Role; members: Array<{ userId: string; name: string; role: Role }> })[]>;
   setBoardMember(boardId: string, userId: string, role: Role): Promise<void>;
@@ -282,6 +284,16 @@ class PostgresDatabase implements Database {
     }));
   }
 
+  async renameWorkspace(workspaceId: string, name: string): Promise<WorkspaceRecord | null> {
+    const res = await this.pool.query(
+      `UPDATE workspaces SET name = $1 WHERE id = $2 RETURNING *`,
+      [name, workspaceId]
+    );
+    if (!res.rows[0]) return null;
+    const r = res.rows[0];
+    return { id: r.id, name: r.name, ownerId: r.owner_id, createdAt: Number(r.created_at) };
+  }
+
   async deleteWorkspace(workspaceId: string): Promise<void> {
     const boardsRes = await this.pool.query(`SELECT id FROM boards WHERE workspace_id = $1`, [workspaceId]);
     for (const row of boardsRes.rows) {
@@ -303,6 +315,23 @@ class PostgresDatabase implements Database {
 
   async getBoard(boardId: string): Promise<BoardRecord | null> {
     const res = await this.pool.query(`SELECT * FROM boards WHERE id = $1`, [boardId]);
+    if (!res.rows[0]) return null;
+    const r = res.rows[0];
+    return {
+      id: r.id,
+      workspaceId: r.workspace_id,
+      title: r.title,
+      ownerId: r.owner_id,
+      createdAt: Number(r.created_at),
+      updatedAt: Number(r.updated_at),
+    };
+  }
+
+  async renameBoard(boardId: string, title: string): Promise<BoardRecord | null> {
+    const res = await this.pool.query(
+      `UPDATE boards SET title = $1, updated_at = $2 WHERE id = $3 RETURNING *`,
+      [title, Date.now(), boardId]
+    );
     if (!res.rows[0]) return null;
     const r = res.rows[0];
     return {
@@ -732,6 +761,14 @@ export class LocalFileDatabase implements Database {
       .sort((a, b) => b.createdAt - a.createdAt);
   }
 
+  async renameWorkspace(workspaceId: string, name: string): Promise<WorkspaceRecord | null> {
+    const ws = this.state.workspaces[workspaceId];
+    if (!ws) return null;
+    ws.name = name;
+    this.persistMeta();
+    return ws;
+  }
+
   async deleteWorkspace(workspaceId: string): Promise<void> {
     const boardIds = Object.values(this.state.boards)
       .filter((b) => b.workspaceId === workspaceId)
@@ -755,6 +792,15 @@ export class LocalFileDatabase implements Database {
 
   async getBoard(boardId: string): Promise<BoardRecord | null> {
     return this.state.boards[boardId] ?? null;
+  }
+
+  async renameBoard(boardId: string, title: string): Promise<BoardRecord | null> {
+    const b = this.state.boards[boardId];
+    if (!b) return null;
+    b.title = title;
+    b.updatedAt = Date.now();
+    this.persistMeta();
+    return b;
   }
 
   async deleteBoard(boardId: string): Promise<void> {

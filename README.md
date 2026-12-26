@@ -54,6 +54,37 @@ Mirro is an infinite collaborative whiteboard built for teams running retros, br
 
 ---
 
+## Feature Status
+
+| Requirement | Status | Implementation |
+| --- | --- | --- |
+| **M1** Workspaces, boards, RBAC, share links | Done | Server-enforced roles (`owner`, `editor`, `commenter`, `viewer`) on REST & WS; owner-only delete |
+| **M2** Infinite canvas, shapes, stickies, connectors, undo/redo | Done | Canvas 2D with pan/zoom, 8-handle flip-resize, straight/curved/elbow connectors, per-user `Y.UndoManager` |
+| **M3** Realtime CRDT sync, live cursors, offline merge | Done | Yjs `Y.Doc` + `y-websocket` + `y-indexeddb` + `Awareness` |
+| **M4** Snapshot compaction, version history, <2s at 2k objects | Done | `board_updates` compacted to `board_snapshots` every 50 updates; live CRDT restore |
+| **M5** Comments, `@mentions`, notifications | Done | Inline canvas comment pins, threaded replies, `@mentions`, unread notifications |
+| **M6** AI Facilitator (cluster, diagram, summary, undoable) | Done | Async job queue with live progress, Groq/Gemini + fallback, undoable via `aiHistory` |
+| **G1** Export PNG, SVG, PDF & Templates | Done | Client-side PNG/SVG/PDF (`jsPDF`) + Retrospective & User Journey templates |
+| **G2** Smooth panning at 2,000 objects | Done | Viewport AABB culling + `requestAnimationFrame` coalesced updates |
+| **Bonus** Voice-to-sticky, AI Design Critique, Redis Pub/Sub | Done | Web Speech API, AI Architect comments on objects, Redis `mirro:board:*` sync |
+
+---
+
+## Test Logins & Eval Hooks
+
+- **Instant Guest (UI)**: Click **Continue as Instant Guest** on the login screen (guest data is automatically erased on Sign Out).
+- **Email/Password**: Register any account on the login screen.
+- **Automated Eval Session**: `POST /api/eval/session` (with `ENABLE_EVAL_HOOKS=true`) creates a board with 4 users and returns `{ board_id, owner_token, editor_token, commenter_token, viewer_token }`.
+
+---
+
+## AI Usage Log
+
+- **AI Coding Assistant**: Used during development for scaffolding the monorepo, TypeScript types, Canvas 2D rendering, Yjs CRDT integration, and test suite; all architecture, API contracts, and code were reviewed and verified locally and via automated tests.
+- **Runtime AI Facilitator**: Uses Groq (`llama-3.1-8b-instant` / free-tier Llama models) or Google Gemini (`gemini-2.0-flash`) with a deterministic fallback for clustering, text-to-diagram, board summaries, and system design critique.
+
+---
+
 ## Local Development
 
 1. **Configure environment files** (already created and gitignored):

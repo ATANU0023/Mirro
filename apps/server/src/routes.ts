@@ -155,6 +155,20 @@ export function registerRoutes(
     return { workspace };
   });
 
+  app.patch<{ Params: { workspaceId: string } }>("/api/workspaces/:workspaceId", async (req, reply) => {
+    const auth = await requireAuth(req, reply);
+    if (!auth) return;
+    const ws = await db.getWorkspace(req.params.workspaceId);
+    if (!ws) return reply.code(404).send({ error: "Workspace not found" });
+    if (ws.ownerId !== auth.userId) {
+      return reply.code(403).send({ error: "Forbidden: only the workspace owner can rename it" });
+    }
+    const body = z.object({ name: z.string().min(1) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: body.error.flatten() });
+    const workspace = await db.renameWorkspace(ws.id, body.data.name.trim());
+    return { workspace };
+  });
+
   app.delete<{ Params: { workspaceId: string } }>("/api/workspaces/:workspaceId", async (req, reply) => {
     const auth = await requireAuth(req, reply);
     if (!auth) return;
@@ -207,6 +221,18 @@ export function registerRoutes(
     if (!board) return reply.code(404).send({ error: "Board not found" });
     const members = await db.listBoardMembers(boardId);
     return { board, role, members };
+  });
+
+  app.patch<{ Params: { boardId: string } }>("/api/boards/:boardId", async (req, reply) => {
+    const auth = await requireAuth(req, reply);
+    if (!auth) return;
+    const { boardId } = req.params;
+    const role = await db.getBoardRole(boardId, auth.userId);
+    if (!assertRole(role, "owner", reply)) return;
+    const body = z.object({ title: z.string().min(1) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: body.error.flatten() });
+    const board = await db.renameBoard(boardId, body.data.title.trim());
+    return { board };
   });
 
   app.delete<{ Params: { boardId: string } }>("/api/boards/:boardId", async (req, reply) => {

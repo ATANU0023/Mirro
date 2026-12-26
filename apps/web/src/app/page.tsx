@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch, getStoredToken, setStoredToken, clearStoredToken } from "@/lib/api";
-import { Plus, Layout, Users, LogOut, Sparkles, ArrowRight, Trash2, AlertTriangle, X, Eye, EyeOff } from "lucide-react";
+import { Plus, Layout, Users, LogOut, Sparkles, ArrowRight, Trash2, AlertTriangle, X, Eye, EyeOff, Pencil } from "lucide-react";
 
 interface User {
   id: string;
@@ -58,6 +58,13 @@ export default function HomePage() {
     boardCount?: number;
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<{
+    type: "board" | "workspace";
+    id: string;
+    name: string;
+  } | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renaming, setRenaming] = useState(false);
 
   useEffect(() => {
     const token = getStoredToken();
@@ -158,6 +165,37 @@ export default function HomePage() {
       alert(err instanceof Error ? err.message : "Delete failed");
     } finally {
       setDeleting(false);
+    }
+  }
+
+  async function confirmRename(e: React.FormEvent) {
+    e.preventDefault();
+    if (!renameTarget || !renameValue.trim()) return;
+    setRenaming(true);
+    try {
+      const nextName = renameValue.trim();
+      if (renameTarget.type === "board") {
+        await apiFetch(`/api/boards/${renameTarget.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ title: nextName }),
+        });
+        setBoards((prev) =>
+          prev.map((b) => (b.id === renameTarget.id ? { ...b, title: nextName } : b))
+        );
+      } else {
+        await apiFetch(`/api/workspaces/${renameTarget.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ name: nextName }),
+        });
+        setWorkspaces((prev) =>
+          prev.map((w) => (w.id === renameTarget.id ? { ...w, name: nextName } : w))
+        );
+      }
+      setRenameTarget(null);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Rename failed");
+    } finally {
+      setRenaming(false);
     }
   }
 
@@ -475,26 +513,44 @@ export default function HomePage() {
                         {count}
                       </span>
                       {isWsOwner && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setDeleteTarget({
-                              type: "workspace",
-                              id: ws.id,
-                              name: ws.name,
-                              boardCount: count,
-                            });
-                          }}
-                          title="Delete workspace"
-                          className={`p-1 rounded-md opacity-0 group-hover:opacity-100 transition ${
-                            isSelected
-                              ? "hover:bg-white/20 text-white"
-                              : "hover:bg-red-50 text-slate-400 hover:text-red-600"
-                          }`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRenameValue(ws.name);
+                              setRenameTarget({ type: "workspace", id: ws.id, name: ws.name });
+                            }}
+                            title="Rename workspace"
+                            className={`p-1 rounded-md opacity-0 group-hover:opacity-100 transition ${
+                              isSelected
+                                ? "hover:bg-white/20 text-white"
+                                : "hover:bg-slate-200 text-slate-400 hover:text-slate-700"
+                            }`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeleteTarget({
+                                type: "workspace",
+                                id: ws.id,
+                                name: ws.name,
+                                boardCount: count,
+                              });
+                            }}
+                            title="Delete workspace"
+                            className={`p-1 rounded-md opacity-0 group-hover:opacity-100 transition ${
+                              isSelected
+                                ? "hover:bg-white/20 text-white"
+                                : "hover:bg-red-50 text-slate-400 hover:text-red-600"
+                            }`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -570,34 +626,55 @@ export default function HomePage() {
                 onClick={() => router.push(`/board/${board.id}`)}
                 className="cursor-pointer text-left bg-white rounded-2xl border border-slate-200/90 overflow-hidden hover:border-indigo-400 hover:shadow-[0_16px_36px_-12px_rgba(79,70,229,0.22)] hover:-translate-y-1 transition duration-200 group"
               >
-                {/* Mini Canvas Thumbnail Preview */}
-                <div
-                  className="h-24 bg-[#F8FAFC] border-b border-slate-100 relative p-3 flex items-start justify-between"
-                  style={{
-                    backgroundImage: "radial-gradient(#CBD5E1 1px, transparent 1px)",
-                    backgroundSize: "14px 14px",
-                  }}
-                >
-                  <div className="flex items-center gap-1.5">
-                    <div className="w-8 h-6 rounded bg-amber-200/90 border border-amber-300/80 shadow-xs rotate-[-3deg] group-hover:rotate-0 transition" />
-                    <div className="w-9 h-6 rounded-md bg-indigo-100/90 border border-indigo-200 shadow-xs translate-y-1 group-hover:translate-y-0 transition" />
+                {/* Mini Canvas Diagram Preview */}
+                <div className="h-28 bg-gradient-to-br from-slate-50 via-indigo-50/40 to-violet-50/50 border-b border-slate-100 relative p-3.5 flex items-start justify-between overflow-hidden">
+                  {/* Subtle mini diagram sketch */}
+                  <svg
+                    viewBox="0 0 180 76"
+                    className="absolute left-3 bottom-2 w-40 h-16 opacity-80 group-hover:scale-105 transition duration-300"
+                    aria-hidden="true"
+                  >
+                    <rect x="6" y="14" width="44" height="28" rx="6" fill="#EEF2FF" stroke="#818CF8" strokeWidth="1.5" />
+                    <path d="M50 28 C 72 28, 72 48, 94 48" fill="none" stroke="#94A3B8" strokeWidth="1.5" strokeDasharray="3 2" />
+                    <rect x="94" y="34" width="46" height="28" rx="6" fill="#ECFDF5" stroke="#34D399" strokeWidth="1.5" />
+                    <rect x="112" y="6" width="34" height="22" rx="4" fill="#FEF3C7" stroke="#FBBF24" strokeWidth="1.5" />
+                    <circle cx="82" cy="18" r="3.5" fill="#6366F1" />
+                  </svg>
+
+                  <div className="w-8 h-8 rounded-xl bg-white/90 border border-slate-200/80 shadow-xs flex items-center justify-center text-indigo-600 z-10">
+                    <Layout className="w-4 h-4" />
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-white/90 border border-slate-200 text-slate-600 shadow-xs">
+
+                  <div className="flex items-center gap-1.5 z-10">
+                    <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-white/95 border border-slate-200 text-slate-600 shadow-xs">
                       {board.role}
                     </span>
                     {board.role === "owner" && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDeleteTarget({ type: "board", id: board.id, name: board.title });
-                        }}
-                        title="Delete board"
-                        className="p-1.5 rounded-lg bg-white/90 border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRenameValue(board.title);
+                            setRenameTarget({ type: "board", id: board.id, name: board.title });
+                          }}
+                          title="Rename board"
+                          className="p-1.5 rounded-lg bg-white/95 border border-slate-200 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeleteTarget({ type: "board", id: board.id, name: board.title });
+                          }}
+                          title="Delete board"
+                          className="p-1.5 rounded-lg bg-white/95 border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -652,6 +729,55 @@ export default function HomePage() {
           )}
         </section>
       </main>
+
+      {/* Rename Modal (Owner Only) */}
+      {renameTarget && (
+        <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <form
+            onSubmit={confirmRename}
+            className="animate-pop-in bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-slate-900">
+                Rename {renameTarget.type === "workspace" ? "Workspace" : "Board"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRenameTarget(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <input
+              autoFocus
+              type="text"
+              value={renameValue}
+              onChange={(e) => setRenameValue(e.target.value)}
+              placeholder={renameTarget.type === "workspace" ? "Workspace name" : "Board title"}
+              required
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <div className="flex gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setRenameTarget(null)}
+                disabled={renaming}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={renaming}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {renaming ? "Saving..." : "Save"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Delete Confirmation Modal (Owner Only) */}
       {deleteTarget && (
