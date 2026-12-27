@@ -20,6 +20,7 @@ export interface CollaboratorPresence {
   name: string;
   color: string;
   cursor?: { x: number; y: number };
+  viewport?: { cx: number; cy: number; zoom: number };
   selectedIds?: string[];
 }
 
@@ -63,6 +64,9 @@ interface WhiteboardCanvasProps {
   zoom: number;
   setZoom: React.Dispatch<React.SetStateAction<number>>;
   focusRequest?: { ids: string[]; seq: number } | null;
+  followingClientId?: number | null;
+  onViewportChange?: (cx: number, cy: number, zoom: number) => void;
+  onStopFollowing?: () => void;
 }
 
 type HandleDir = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
@@ -166,6 +170,9 @@ export function WhiteboardCanvas({
   zoom,
   setZoom,
   focusRequest,
+  followingClientId,
+  onViewportChange,
+  onStopFollowing,
 }: WhiteboardCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -255,6 +262,46 @@ export function WhiteboardCanvas({
       y: rect.height / 2 - centerY * nextZoom,
     });
   }, [focusRequest, setZoom]);
+
+  // Report own viewport center to Awareness
+  useEffect(() => {
+    if (!onViewportChange || followingClientId) return;
+    const container = containerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const cx = (rect.width / 2 - pan.x) / zoom;
+    const cy = (rect.height / 2 - pan.y) / zoom;
+    onViewportChange(cx, cy, zoom);
+  }, [pan, zoom, followingClientId, onViewportChange]);
+
+  // Follow collaborator's viewport (pan/zoom) so their cursor moves naturally across the board
+  useEffect(() => {
+    if (!followingClientId) return;
+    const target = presences.find((p) => p.clientId === followingClientId);
+    const container = containerRef.current;
+    if (!target || !container) return;
+    const rect = container.getBoundingClientRect();
+
+    if (target.viewport) {
+      const z = target.viewport.zoom || zoomRef.current;
+      setZoom(z);
+      setPan({
+        x: rect.width / 2 - target.viewport.cx * z,
+        y: rect.height / 2 - target.viewport.cy * z,
+      });
+    } else if (target.cursor) {
+      // Only pan if their cursor is outside our visible screen (never lock cursor to center)
+      const z = zoomRef.current;
+      const sx = target.cursor.x * z + panRef.current.x;
+      const sy = target.cursor.y * z + panRef.current.y;
+      if (sx < 40 || sx > rect.width - 40 || sy < 40 || sy > rect.height - 40) {
+        setPan({
+          x: rect.width / 2 - target.cursor.x * z,
+          y: rect.height / 2 - target.cursor.y * z,
+        });
+      }
+    }
+  }, [followingClientId, presences, setZoom]);
 
   const screenToWorld = useCallback((sx: number, sy: number) => {
     return {
@@ -853,6 +900,7 @@ export function WhiteboardCanvas({
 
     // Middle mouse, spacebar, or Pan tool
     if (e.button === 1 || spaceDown || tool === "pan") {
+      if (followingClientId) onStopFollowing?.();
       dragStateRef.current = {
         mode: "pan",
         startScreenX: sx,
@@ -1241,6 +1289,7 @@ export function WhiteboardCanvas({
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
+    if (followingClientId) onStopFollowing?.();
     const rect = e.currentTarget.getBoundingClientRect();
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;

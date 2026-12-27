@@ -9,6 +9,7 @@ import {
   requireAuth,
   assertRole,
   signToken,
+  verifyToken,
   hashPassword,
   comparePassword,
 } from "./auth.js";
@@ -40,6 +41,7 @@ export function registerRoutes(
         email: z.string().email(),
         name: z.string().min(1),
         password: z.string().min(4),
+        guestToken: z.string().optional(),
       })
       .safeParse(req.body);
 
@@ -50,6 +52,14 @@ export function registerRoutes(
     const hash = await hashPassword(body.data.password);
     const user = await db.createUser(body.data.email, body.data.name, hash);
     const ws = await db.createWorkspace(`${user.name}'s Workspace`, user.id);
+
+    if (body.data.guestToken) {
+      const guest = verifyToken(body.data.guestToken);
+      if (guest && guest.email.endsWith("@mirro.local")) {
+        await db.transferGuestMemberships(guest.userId, user.id);
+      }
+    }
+
     const token = signToken({ userId: user.id, email: user.email, name: user.name });
     return {
       token,
@@ -60,13 +70,24 @@ export function registerRoutes(
 
   app.post("/api/auth/login", async (req, reply) => {
     const body = z
-      .object({ email: z.string().email(), password: z.string() })
+      .object({
+        email: z.string().email(),
+        password: z.string(),
+        guestToken: z.string().optional(),
+      })
       .safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: body.error.flatten() });
 
     const user = await db.getUserByEmail(body.data.email);
     if (!user || !(await comparePassword(body.data.password, user.passwordHash))) {
       return reply.code(401).send({ error: "Invalid email or password" });
+    }
+
+    if (body.data.guestToken) {
+      const guest = verifyToken(body.data.guestToken);
+      if (guest && guest.email.endsWith("@mirro.local")) {
+        await db.transferGuestMemberships(guest.userId, user.id);
+      }
     }
 
     const token = signToken({ userId: user.id, email: user.email, name: user.name });

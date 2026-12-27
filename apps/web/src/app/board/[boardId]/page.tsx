@@ -99,6 +99,7 @@ export default function BoardPage() {
   const [comments, setComments] = useState<BoardComment[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [presences, setPresences] = useState<CollaboratorPresence[]>([]);
+  const [followingClientId, setFollowingClientId] = useState<number | null>(null);
   const [connected, setConnected] = useState(false);
 
   const [tool, setTool] = useState<ToolMode>("select");
@@ -208,6 +209,12 @@ export default function BoardPage() {
         refreshNotifications();
       })
       .catch((err) => setLoadError(err instanceof Error ? err.message : "Failed to load board"));
+
+    const interval = setInterval(() => {
+      refreshComments();
+      refreshNotifications();
+    }, 4000);
+    return () => clearInterval(interval);
   }, [token, boardId, refreshComments, refreshNotifications]);
 
   // Initialize Yjs CRDT Doc + IndexedDB offline persistence + WebsocketProvider
@@ -277,10 +284,12 @@ export default function BoardPage() {
           name: u.name,
           color: u.color || "#6366F1",
           cursor: st.cursor as { x: number; y: number } | undefined,
+          viewport: st.viewport as { cx: number; cy: number; zoom: number } | undefined,
           selectedIds: st.selectedIds as string[] | undefined,
         });
       });
       setPresences(states);
+      setFollowingClientId((curr) => (curr && !states.some((s) => s.clientId === curr) ? null : curr));
     };
 
     wsProvider.awareness.on("change", updateAwareness);
@@ -301,6 +310,10 @@ export default function BoardPage() {
 
   const handleCursorMove = useCallback((x: number, y: number) => {
     providerRef.current?.awareness.setLocalStateField("cursor", { x, y });
+  }, []);
+
+  const handleViewportChange = useCallback((cx: number, cy: number, z: number) => {
+    providerRef.current?.awareness.setLocalStateField("viewport", { cx, cy, zoom: z });
   }, []);
 
   const handleCreateObject = useCallback(
@@ -462,6 +475,39 @@ export default function BoardPage() {
   };
 
   const isGuest = userEmail.endsWith("@mirro.local");
+
+  const renderMentionSuggestions = (text: string, onPick: (next: string) => void) => {
+    const match = text.match(/(?:^|\s)@([a-zA-Z0-9_.-]*)$/);
+    if (!match || !boardInfo?.members?.length) return null;
+    const query = match[1].toLowerCase();
+    const candidates = boardInfo.members.filter(
+      (m) =>
+        m.email !== userEmail &&
+        !m.email.endsWith("@mirro.local") &&
+        (m.name.toLowerCase().includes(query) || m.email.toLowerCase().includes(query))
+    );
+    if (candidates.length === 0) return null;
+
+    return (
+      <div className="mb-1.5 bg-white rounded-xl shadow-lg border border-slate-200 p-1 max-h-36 overflow-y-auto z-40">
+        {candidates.slice(0, 6).map((m) => (
+          <button
+            key={m.userId}
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              const prefix = text.slice(0, text.length - match[1].length - 1);
+              onPick(`${prefix}@${m.name} `);
+            }}
+            className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-indigo-50 flex items-center justify-between text-xs transition"
+          >
+            <span className="font-medium text-slate-800">{m.name}</span>
+            <span className="text-[10px] text-slate-400 uppercase">{m.role}</span>
+          </button>
+        ))}
+      </div>
+    );
+  };
 
   const submitComment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -625,18 +671,25 @@ export default function BoardPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Active Collaborators */}
+          {/* Active Collaborators (Click avatar to follow their view) */}
           <div className="flex -space-x-1.5 mr-2">
-            {presences.slice(0, 5).map((p) => (
-              <div
-                key={p.clientId}
-                title={p.name}
-                style={{ backgroundColor: p.color }}
-                className="w-7 h-7 rounded-full border-2 border-white text-white text-xs font-bold flex items-center justify-center"
-              >
-                {p.name.slice(0, 1).toUpperCase()}
-              </div>
-            ))}
+            {presences.slice(0, 5).map((p) => {
+              const isFollowing = followingClientId === p.clientId;
+              return (
+                <button
+                  key={p.clientId}
+                  type="button"
+                  onClick={() => setFollowingClientId(isFollowing ? null : p.clientId)}
+                  title={isFollowing ? `Stop following ${p.name}` : `Follow ${p.name}'s view`}
+                  style={{ backgroundColor: p.color }}
+                  className={`w-7 h-7 rounded-full border-2 text-white text-xs font-bold flex items-center justify-center transition hover:scale-110 ${
+                    isFollowing ? "border-indigo-600 ring-2 ring-indigo-400 scale-110 z-10" : "border-white"
+                  }`}
+                >
+                  {p.name.slice(0, 1).toUpperCase()}
+                </button>
+              );
+            })}
           </div>
 
           {/* Templates */}
@@ -783,6 +836,7 @@ export default function BoardPage() {
                     setShowAuthPrompt(true);
                     return;
                   }
+                  setShowMoreShapes(false);
                   setTool(item.id);
                 }}
                 title={item.label}
@@ -899,6 +953,7 @@ export default function BoardPage() {
             onDismissOverlays={() => {
               setInlineComposer(null);
               setActiveThread(null);
+              setShowMoreShapes(false);
             }}
             onUndo={handleUndo}
             onRedo={handleRedo}
@@ -906,7 +961,32 @@ export default function BoardPage() {
             zoom={zoom}
             setZoom={setZoom}
             focusRequest={focusRequest}
+            followingClientId={followingClientId}
+            onViewportChange={handleViewportChange}
+            onStopFollowing={() => setFollowingClientId(null)}
           />
+
+          {/* Following Collaborator Banner */}
+          {followingClientId && (() => {
+            const followed = presences.find((p) => p.clientId === followingClientId);
+            if (!followed) return null;
+            return (
+              <div className="animate-pop-in absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-slate-950/90 text-white text-xs font-medium shadow-xl backdrop-blur">
+                <span
+                  style={{ backgroundColor: followed.color }}
+                  className="w-2.5 h-2.5 rounded-full animate-pulse"
+                />
+                <span>Following {followed.name}</span>
+                <button
+                  type="button"
+                  onClick={() => setFollowingClientId(null)}
+                  className="ml-1 px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] font-semibold transition"
+                >
+                  Stop
+                </button>
+              </div>
+            );
+          })()}
 
           {/* Zoom Pill */}
           <div className="absolute bottom-4 left-4 bg-white rounded-xl shadow border border-slate-200 px-3 py-1.5 flex items-center gap-2 text-xs font-medium z-20">
@@ -953,48 +1033,52 @@ export default function BoardPage() {
               <div className="w-8 h-8 rounded-full bg-orange-600 text-white text-xs font-bold flex items-center justify-center shadow-md border-2 border-white shrink-0">
                 {userName.slice(0, 1).toUpperCase()}
               </div>
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!inlineCommentText.trim()) return;
-                  await apiFetch(
-                    `/api/boards/${boardId}/comments`,
-                    {
-                      method: "POST",
-                      body: JSON.stringify({
-                        body: inlineCommentText.trim(),
-                        objectId: inlineComposer.objectId ?? null,
-                        x: inlineComposer.x,
-                        y: inlineComposer.y,
-                      }),
-                    },
-                    token
-                  );
-                  setInlineComposer(null);
-                  setInlineCommentText("");
-                  refreshComments();
-                }}
-                className="flex items-center bg-white rounded-2xl shadow-xl border border-slate-200 px-3 py-2 w-72"
-              >
-                <input
-                  autoFocus
-                  type="text"
-                  placeholder="Add a comment..."
-                  value={inlineCommentText}
-                  onChange={(e) => setInlineCommentText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") setInlineComposer(null);
+              <div className="flex flex-col">
+                {renderMentionSuggestions(inlineCommentText, setInlineCommentText)}
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!inlineCommentText.trim()) return;
+                    await apiFetch(
+                      `/api/boards/${boardId}/comments`,
+                      {
+                        method: "POST",
+                        body: JSON.stringify({
+                          body: inlineCommentText.trim(),
+                          objectId: inlineComposer.objectId ?? null,
+                          x: inlineComposer.x,
+                          y: inlineComposer.y,
+                        }),
+                      },
+                      token
+                    );
+                    setInlineComposer(null);
+                    setInlineCommentText("");
+                    refreshComments();
+                    refreshNotifications();
                   }}
-                  className="flex-1 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  className="ml-2 px-2 py-1 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 text-xs font-semibold transition"
-                  title="Submit (Enter)"
+                  className="flex items-center bg-white rounded-2xl shadow-xl border border-slate-200 px-3 py-2 w-72"
                 >
-                  ↵
-                </button>
-              </form>
+                  <input
+                    autoFocus
+                    type="text"
+                    placeholder="Add a comment... (@ to mention)"
+                    value={inlineCommentText}
+                    onChange={(e) => setInlineCommentText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setInlineComposer(null);
+                    }}
+                    className="flex-1 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="ml-2 px-2 py-1 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 text-xs font-semibold transition"
+                    title="Submit (Enter)"
+                  >
+                    ↵
+                  </button>
+                </form>
+              </div>
             </div>
           )}
 
@@ -1054,51 +1138,55 @@ export default function BoardPage() {
                 </div>
 
                 {hasRole(role, "commenter") && (
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (isGuest) {
-                        setShowAuthPrompt(true);
-                        return;
-                      }
-                      if (!replyText.trim()) return;
-                      await apiFetch(
-                        `/api/boards/${boardId}/comments`,
-                        {
-                          method: "POST",
-                          body: JSON.stringify({
-                            body: replyText.trim(),
-                            objectId: rootComment.objectId ?? null,
-                            parentId: rootComment.id,
-                          }),
-                        },
-                        token
-                      );
-                      setReplyText("");
-                      refreshComments();
-                    }}
-                    className="p-2.5 border-t border-slate-100 bg-slate-50/70 flex items-center gap-2"
-                  >
-                    <input
-                      type="text"
-                      placeholder="Reply..."
-                      value={replyText}
-                      onChange={(e) => setReplyText(e.target.value)}
-                      className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                    <button
-                      type="submit"
-                      className="px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 text-xs font-semibold"
+                  <div className="p-2.5 border-t border-slate-100 bg-slate-50/70">
+                    {renderMentionSuggestions(replyText, setReplyText)}
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (isGuest) {
+                          setShowAuthPrompt(true);
+                          return;
+                        }
+                        if (!replyText.trim()) return;
+                        await apiFetch(
+                          `/api/boards/${boardId}/comments`,
+                          {
+                            method: "POST",
+                            body: JSON.stringify({
+                              body: replyText.trim(),
+                              objectId: rootComment.objectId ?? null,
+                              parentId: rootComment.id,
+                            }),
+                          },
+                          token
+                        );
+                        setReplyText("");
+                        refreshComments();
+                        refreshNotifications();
+                      }}
+                      className="flex items-center gap-2"
                     >
-                      ↵
-                    </button>
-                  </form>
+                      <input
+                        type="text"
+                        placeholder="Reply... (@ to mention)"
+                        value={replyText}
+                        onChange={(e) => setReplyText(e.target.value)}
+                        className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <button
+                        type="submit"
+                        className="px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 text-xs font-semibold"
+                      >
+                        ↵
+                      </button>
+                    </form>
+                  </div>
                 )}
               </div>
             );
           })()}
 
-          {/* Floating Inspector Card next to Left Toolbar (tldraw-style) */}
+          {/* Floating Inspector Card next to Left Toolbar (top-left, never overlaps Shapes) */}
           {canEdit &&
             (tool === "text" || tool === "connector" || selectedIds.length > 0) && (() => {
               const selectedObjs = objects.filter((o) => selectedIds.includes(o.id));
@@ -1115,7 +1203,7 @@ export default function BoardPage() {
               const firstSel = selectedObjs[0];
 
               return (
-                <div className="animate-pop-in absolute left-20 top-1/2 -translate-y-1/2 w-52 bg-white/95 backdrop-blur-xl rounded-2xl shadow-[0_16px_40px_-12px_rgba(15,23,42,0.18)] ring-1 ring-slate-900/5 p-3 space-y-3 z-20">
+                <div className="animate-pop-in absolute left-20 top-6 w-52 bg-white/95 backdrop-blur-xl rounded-2xl shadow-[0_16px_40px_-12px_rgba(15,23,42,0.18)] ring-1 ring-slate-900/5 p-3 space-y-3 z-20">
                   {showColors && (
                     <div>
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
@@ -1526,9 +1614,10 @@ export default function BoardPage() {
                   </div>
                   {hasRole(role, "commenter") && (
                     <form onSubmit={submitComment} className="p-3 border-t border-slate-200 space-y-2">
+                      {renderMentionSuggestions(commentInput, setCommentInput)}
                       <input
                         type="text"
-                        placeholder="Add comment... (use @name to mention)"
+                        placeholder="Add comment... (use @ to mention)"
                         value={commentInput}
                         onChange={(e) => setCommentInput(e.target.value)}
                         className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
@@ -1725,7 +1814,10 @@ export default function BoardPage() {
                       : { email: modalEmail, name: modalName, password: modalPassword };
                   const res = await apiFetch<{ token: string; user: { name: string; email: string } }>(
                     endpoint,
-                    { method: "POST", body: JSON.stringify(payload) }
+                    {
+                      method: "POST",
+                      body: JSON.stringify({ ...payload, guestToken: token || undefined }),
+                    }
                   );
                   setStoredToken(res.token);
                   setToken(res.token);

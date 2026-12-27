@@ -62,6 +62,7 @@ export interface Database {
   getUserById(id: string): Promise<UserRecord | null>;
   listUsersByIds(ids: string[]): Promise<UserRecord[]>;
   deleteGuestUser(userId: string): Promise<void>;
+  transferGuestMemberships(guestUserId: string, targetUserId: string): Promise<void>;
   // Workspaces
   createWorkspace(name: string, ownerId: string): Promise<WorkspaceRecord>;
   getWorkspace(workspaceId: string): Promise<WorkspaceRecord | null>;
@@ -248,6 +249,20 @@ class PostgresDatabase implements Database {
     await this.pool.query(`DELETE FROM board_members WHERE user_id = $1`, [userId]);
     await this.pool.query(`DELETE FROM notifications WHERE user_id = $1`, [userId]);
     await this.pool.query(`DELETE FROM users WHERE id = $1`, [userId]);
+  }
+
+  async transferGuestMemberships(guestUserId: string, targetUserId: string): Promise<void> {
+    const res = await this.pool.query(
+      `SELECT board_id, role FROM board_members WHERE user_id = $1`,
+      [guestUserId]
+    );
+    for (const row of res.rows) {
+      const existing = await this.getBoardRole(row.board_id, targetUserId);
+      if (!existing) {
+        await this.setBoardMember(row.board_id, targetUserId, row.role as Role);
+      }
+    }
+    await this.deleteGuestUser(guestUserId);
   }
 
   async createWorkspace(name: string, ownerId: string): Promise<WorkspaceRecord> {
@@ -736,6 +751,20 @@ export class LocalFileDatabase implements Database {
     delete this.state.notifications[userId];
     delete this.state.users[userId];
     this.persistMeta();
+  }
+
+  async transferGuestMemberships(guestUserId: string, targetUserId: string): Promise<void> {
+    for (const [boardId, members] of Object.entries(this.state.boardMembers)) {
+      const role = members[guestUserId];
+      if (role && !members[targetUserId]) {
+        members[targetUserId] = role;
+        // Also ensure boardId exists in state
+        if (this.state.boards[boardId]?.ownerId === guestUserId) {
+          this.state.boards[boardId].ownerId = targetUserId;
+        }
+      }
+    }
+    await this.deleteGuestUser(guestUserId);
   }
 
   async createWorkspace(name: string, ownerId: string): Promise<WorkspaceRecord> {
