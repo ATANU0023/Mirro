@@ -162,17 +162,9 @@ export default function BoardPage() {
       setToken(stored);
       return;
     }
-    // Auto-guest if visiting directly without token
-    apiFetch<{ token: string }>("/api/auth/guest", {
-      method: "POST",
-      body: JSON.stringify({ name: "Guest" }),
-    })
-      .then((res) => {
-        setStoredToken(res.token);
-        setToken(res.token);
-      })
-      .catch(() => setLoadError("Authentication required"));
-  }, [searchParams]);
+    // Redirect to login if no token is present (e.g. after sign-out + browser Back)
+    router.replace("/");
+  }, [searchParams, router]);
 
   // Load board metadata, comments, notifications
   const refreshComments = useCallback(async () => {

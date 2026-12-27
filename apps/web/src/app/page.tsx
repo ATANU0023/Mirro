@@ -65,14 +65,27 @@ export default function HomePage() {
   } | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [renaming, setRenaming] = useState(false);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [upgradeMode, setUpgradeMode] = useState<"register" | "login">("register");
+  const [upgradeEmail, setUpgradeEmail] = useState("");
+  const [upgradePassword, setUpgradePassword] = useState("");
+  const [upgradeName, setUpgradeName] = useState("");
+  const [upgradeError, setUpgradeError] = useState("");
+  const [showUpgradePw, setShowUpgradePw] = useState(false);
 
   useEffect(() => {
-    const token = getStoredToken();
-    if (!token) {
-      setLoading(false);
-      return;
-    }
-    loadDashboard();
+    const syncAuth = () => {
+      const token = getStoredToken();
+      if (!token) {
+        setUser(null);
+        setLoading(false);
+        return;
+      }
+      loadDashboard();
+    };
+    syncAuth();
+    window.addEventListener("pageshow", syncAuth);
+    return () => window.removeEventListener("pageshow", syncAuth);
   }, []);
 
   async function loadDashboard() {
@@ -415,6 +428,7 @@ export default function HomePage() {
 
   const activeWorkspace = workspaces.find((w) => w.id === selectedWs);
   const visibleBoards = boards.filter((b) => !selectedWs || b.workspaceId === selectedWs);
+  const isGuestUser = user.email.endsWith("@mirro.local");
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -428,7 +442,7 @@ export default function HomePage() {
             CRDT + AI
           </span>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
           <div className="flex items-center gap-2 text-sm text-slate-600">
             <div className="w-7 h-7 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center">
               {user.name.slice(0, 1).toUpperCase()}
@@ -436,26 +450,56 @@ export default function HomePage() {
             <span>
               <strong className="text-slate-900">{user.name}</strong>
             </span>
+            {isGuestUser && (
+              <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700">
+                Guest
+              </span>
+            )}
           </div>
-          <button
-            onClick={async () => {
-              try {
-                await apiFetch("/api/auth/logout", { method: "POST" });
-              } catch {
-                // ignore logout cleanup errors
-              }
-              clearStoredToken();
-              setUser(null);
-            }}
-            className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-medium text-slate-600 hover:text-slate-900 flex items-center gap-1.5 transition"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Sign out
-          </button>
+          {isGuestUser ? (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  setUpgradeMode("login");
+                  setUpgradeError("");
+                  setShowUpgradeModal(true);
+                }}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-medium text-slate-700 transition"
+              >
+                Sign in
+              </button>
+              <button
+                onClick={() => {
+                  setUpgradeMode("register");
+                  setUpgradeError("");
+                  setShowUpgradeModal(true);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"
+              >
+                Save Account
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={async () => {
+                try {
+                  await apiFetch("/api/auth/logout", { method: "POST" });
+                } catch {
+                  // ignore logout cleanup errors
+                }
+                clearStoredToken();
+                setUser(null);
+              }}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-medium text-slate-600 hover:text-slate-900 flex items-center gap-1.5 transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign out
+            </button>
+          )}
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-6 py-8 grid grid-cols-1 md:grid-cols-4 gap-8">
+      <main className="max-w-7xl mx-auto px-6 py-8 grid grid-cols-1 md:grid-cols-[340px_1fr] gap-8">
         <aside className="space-y-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
             <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
@@ -522,7 +566,7 @@ export default function HomePage() {
                               setRenameTarget({ type: "workspace", id: ws.id, name: ws.name });
                             }}
                             title="Rename workspace"
-                            className={`p-1 rounded-md opacity-0 group-hover:opacity-100 transition ${
+                            className={`p-1 rounded-md opacity-70 group-hover:opacity-100 transition ${
                               isSelected
                                 ? "hover:bg-white/20 text-white"
                                 : "hover:bg-slate-200 text-slate-400 hover:text-slate-700"
@@ -542,7 +586,7 @@ export default function HomePage() {
                               });
                             }}
                             title="Delete workspace"
-                            className={`p-1 rounded-md opacity-0 group-hover:opacity-100 transition ${
+                            className={`p-1 rounded-md opacity-70 group-hover:opacity-100 transition ${
                               isSelected
                                 ? "hover:bg-white/20 text-white"
                                 : "hover:bg-red-50 text-slate-400 hover:text-red-600"
@@ -575,7 +619,7 @@ export default function HomePage() {
           </div>
         </aside>
 
-        <section className="md:col-span-3 space-y-6">
+        <section className="min-w-0 space-y-6">
           <div className="bg-gradient-to-r from-indigo-600 to-violet-600 rounded-2xl p-6 text-white shadow-lg shadow-indigo-500/15">
             <div className="flex items-center justify-between gap-2 mb-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-white/15 border border-white/20 text-white">
@@ -729,6 +773,120 @@ export default function HomePage() {
           )}
         </section>
       </main>
+
+      {/* Upgrade Guest Account Modal (preserves all guest workspaces, boards & shared links) */}
+      {showUpgradeModal && (
+        <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="animate-pop-in bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 relative">
+            <button
+              onClick={() => setShowUpgradeModal(false)}
+              className="absolute right-4 top-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <h3 className="font-bold text-slate-900 text-lg mb-1">
+              {upgradeMode === "register" ? "Save your Guest Account" : "Sign in to your Account"}
+            </h3>
+            <p className="text-xs text-slate-500 mb-4">
+              All your workspaces, boards, and shared links will be preserved.
+            </p>
+
+            {upgradeError && (
+              <div className="mb-3 p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs">
+                {upgradeError}
+              </div>
+            )}
+
+            <div className="flex gap-1 mb-4 bg-slate-100 p-1 rounded-xl">
+              <button
+                type="button"
+                onClick={() => { setUpgradeMode("register"); setUpgradeError(""); }}
+                className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition ${
+                  upgradeMode === "register" ? "bg-white shadow-sm text-slate-900" : "text-slate-500"
+                }`}
+              >
+                Create account
+              </button>
+              <button
+                type="button"
+                onClick={() => { setUpgradeMode("login"); setUpgradeError(""); }}
+                className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition ${
+                  upgradeMode === "login" ? "bg-white shadow-sm text-slate-900" : "text-slate-500"
+                }`}
+              >
+                Sign in
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setUpgradeError("");
+                try {
+                  const guestToken = getStoredToken();
+                  const endpoint = upgradeMode === "login" ? "/api/auth/login" : "/api/auth/register";
+                  const payload =
+                    upgradeMode === "login"
+                      ? { email: upgradeEmail, password: upgradePassword, guestToken: guestToken || undefined }
+                      : { email: upgradeEmail, name: upgradeName, password: upgradePassword, guestToken: guestToken || undefined };
+                  const res = await apiFetch<{ token: string }>(endpoint, {
+                    method: "POST",
+                    body: JSON.stringify(payload),
+                  });
+                  setStoredToken(res.token);
+                  setShowUpgradeModal(false);
+                  await loadDashboard();
+                } catch (err) {
+                  setUpgradeError(err instanceof Error ? err.message : "Failed to save account");
+                }
+              }}
+              className="space-y-3"
+            >
+              {upgradeMode === "register" && (
+                <input
+                  type="text"
+                  placeholder="Full name"
+                  value={upgradeName}
+                  onChange={(e) => setUpgradeName(e.target.value)}
+                  required
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              )}
+              <input
+                type="email"
+                placeholder="Email address"
+                value={upgradeEmail}
+                onChange={(e) => setUpgradeEmail(e.target.value)}
+                required
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <div className="relative">
+                <input
+                  type={showUpgradePw ? "text" : "password"}
+                  placeholder="Password"
+                  value={upgradePassword}
+                  onChange={(e) => setUpgradePassword(e.target.value)}
+                  required
+                  className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowUpgradePw((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  {showUpgradePw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition"
+              >
+                {upgradeMode === "register" ? "Save Account & Keep Boards" : "Sign in & Merge Boards"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Rename Modal (Owner Only) */}
       {renameTarget && (

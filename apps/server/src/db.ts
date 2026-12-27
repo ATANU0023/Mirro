@@ -252,6 +252,15 @@ class PostgresDatabase implements Database {
   }
 
   async transferGuestMemberships(guestUserId: string, targetUserId: string): Promise<void> {
+    // Transfer guest-owned workspaces and boards so nothing is lost on upgrade
+    await this.pool.query(`UPDATE workspaces SET owner_id = $1 WHERE owner_id = $2`, [
+      targetUserId,
+      guestUserId,
+    ]);
+    await this.pool.query(`UPDATE boards SET owner_id = $1 WHERE owner_id = $2`, [
+      targetUserId,
+      guestUserId,
+    ]);
     const res = await this.pool.query(
       `SELECT board_id, role FROM board_members WHERE user_id = $1`,
       [guestUserId]
@@ -754,16 +763,19 @@ export class LocalFileDatabase implements Database {
   }
 
   async transferGuestMemberships(guestUserId: string, targetUserId: string): Promise<void> {
+    for (const ws of Object.values(this.state.workspaces)) {
+      if (ws.ownerId === guestUserId) ws.ownerId = targetUserId;
+    }
     for (const [boardId, members] of Object.entries(this.state.boardMembers)) {
       const role = members[guestUserId];
       if (role && !members[targetUserId]) {
         members[targetUserId] = role;
-        // Also ensure boardId exists in state
-        if (this.state.boards[boardId]?.ownerId === guestUserId) {
-          this.state.boards[boardId].ownerId = targetUserId;
-        }
+      }
+      if (this.state.boards[boardId]?.ownerId === guestUserId) {
+        this.state.boards[boardId].ownerId = targetUserId;
       }
     }
+    this.persistMeta();
     await this.deleteGuestUser(guestUserId);
   }
 

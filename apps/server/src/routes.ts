@@ -108,7 +108,11 @@ export function registerRoutes(
   app.get("/api/auth/me", async (req, reply) => {
     const auth = await requireAuth(req, reply);
     if (!auth) return;
-    return { user: { id: auth.userId, email: auth.email, name: auth.name } };
+    const user = await db.getUserById(auth.userId);
+    if (!user) {
+      return reply.code(401).send({ error: "User session no longer exists" });
+    }
+    return { user: { id: user.id, email: user.email, name: user.name } };
   });
 
   app.post("/api/auth/logout", async (req, reply) => {
